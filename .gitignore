@@ -1,7 +1,30 @@
+# Python
 __pycache__/
-*.py[cod]
+*.pyc
+*.pyo
+*.pyd
+.Python
 venv/
+env/
+
+# Environment
 .env
+*.env
+
+# Secrets
+secrets/
+
+# Logs
+logs/
 *.log
+
+# Docker
+*.tar
+
+# IDE
 .vscode/
+.idea/
+
+# OS
 .DS_Store
+Thumbs.db
