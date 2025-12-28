@@ -1,0 +1,110 @@
+
+services:
+  # ========================================
+  # MySQL Database (Production)
+  # ========================================
+  mysql:
+    image: mysql:8.0
+    container_name: devops-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}  # Use .env or Docker secrets
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${DATABASE_USER}
+      MYSQL_PASSWORD: ${DATABASE_PASSWORD}
+    command: --default-authentication-plugin=mysql_native_password --max-connections=500
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./mysql-init:/docker-entrypoint-initdb.d:ro
+      - ./mysql/my.cnf:/etc/mysql/conf.d/my.cnf:ro  # Optimized MySQL config
+      - ./logs/mysql:/var/log/mysql
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: always
+
+  # ========================================
+  # Redis Cache (Production)
+  # ========================================
+  redis:
+    image: redis:7-alpine
+    container_name: devops-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    networks:
+      - backend-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: always
+
+  # ========================================
+  # Backend Application (Production)
+  # ========================================
+  backend:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    image: devops-backend:prod
+    environment:
+      FLASK_ENV: production
+      DEBUG: "false"
+      DATABASE_HOST: mysql
+      DATABASE_USER: ${DATABASE_USER}
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD}
+      DATABASE_NAME: ${DATABASE_NAME}
+      REDIS_HOST: redis
+    volumes:
+      - ./app:/app  # Optional: for hotfix deployment; remove for immutable containers
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend-network
+      - frontend-network
+    restart: always
+
+  # ========================================
+  # Nginx Reverse Proxy (Production)
+  # ========================================
+  nginx:
+    image: nginx:alpine
+    container_name: devops-nginx
+    ports:
+      - "80:80"
+      - "443:443"  # HTTPS
+    volumes:
+      - ./nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ./logs/nginx:/var/log/nginx
+      - /etc/letsencrypt:/etc/letsencrypt:ro  # SSL certificates
+    depends_on:
+      - backend
+    networks:
+      - frontend-network
+    restart: always
+
+# ========================================
+# Named Volumes
+# ========================================
+volumes:
+  mysql_data:
+  redis_data:
+
+# ========================================
+# Networks
+# ========================================
+networks:
+  frontend-network:
+    driver: bridge
+  backend-network:
+    driver: bridge
+    internal: true  # Only accessible to backend
